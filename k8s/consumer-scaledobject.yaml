@@ -1,0 +1,17 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: kafka-consumer-scaledobject
+  namespace: kafka
+spec:
+  scaleTargetRef:
+    name: kafka-consumer
+  minReplicaCount: 0
+  maxReplicaCount: 10
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: jr-cluster-kafka-bootstrap.kafka:9092
+        topic: events
+        consumerGroup: keda-consumer-group
+        lagThreshold: "2"

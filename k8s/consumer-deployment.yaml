@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-consumer
+  namespace: kafka
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka-consumer
+  template:
+    metadata:
+      labels:
+        app: kafka-consumer
+    spec:
+      containers:
+        - name: consumer
+          image: jonatasreis/jr-portfolio-pipeline-kafka-neo4j-consumer:latest
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: jr-cluster-kafka-bootstrap.kafka:9092
+            - name: TOPIC
+              value: events
+            - name: GROUP_ID
+              value: keda-consumer-group
