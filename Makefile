@@ -3,15 +3,13 @@
 # =========================================
 
 CLUSTER_NAME := jr-portfolio
-KIND_CONFIG := kind/kind-config.yaml
 
-REQUIRED_BINS := docker kubectl helm kind
+REQUIRED_BINS := docker kubectl helm terraform
 
 KUBECTL := kubectl
 HELM := helm
-KIND := kind
 
-.PHONY: up down status check-deps install-kind uninstall-kind venv deps producer
+.PHONY: up down status check-deps producer
 
 # =========================================
 # Check required dependencies
@@ -31,7 +29,7 @@ check-deps:
 		echo "   Docker  : https://docs.docker.com/get-docker/"; \
 		echo "   kubectl : https://kubernetes.io/docs/tasks/tools/"; \
 		echo "   Helm    : https://helm.sh/docs/intro/install/"; \
-		echo "   kind    : https://kind.sigs.k8s.io/docs/user/quick-start/"; \
+		echo "   Terraform : https://developer.hashicorp.com/terraform/tutorials/aws-get-started/install-cli"; \
 		echo ""; \
 		exit 1; \
 	fi
@@ -71,12 +69,6 @@ up: check-deps
 	@$(HELM) repo update
 	@$(HELM) upgrade --install keda kedacore/keda --namespace keda --create-namespace --kube-context kind-$(CLUSTER_NAME)
 
-	# Add Helm repositories
-	@echo "📦 Adding Helm repositories..."
-	@$(HELM) repo add bitnami https://charts.bitnami.com/bitnami >/dev/null 2>&1 || true
-	@$(HELM) repo add neo4j https://helm.neo4j.com/neo4j >/dev/null 2>&1 || true
-	@$(HELM) repo update
-
 	# --------------------------
 	# Install Strimzi Kafka Operator
 	# --------------------------
@@ -94,10 +86,6 @@ up: check-deps
 	@$(KUBECTL) --context kind-$(CLUSTER_NAME) apply -f k8s/kafka-topic.yaml
 	echo "⏱️ Waiting for Kafka cluster to be ready..."
 	@$(KUBECTL) --context kind-$(CLUSTER_NAME) wait kafka/jr-cluster -n kafka --for=condition=Ready --timeout=300s
-
-	# Install Neo4j via Helm
-	@echo "🧠 Installing Neo4j..."
-	@$(HELM) --kube-context kind-$(CLUSTER_NAME) upgrade --install neo4j neo4j/neo4j -f helm/neo4j-values.yaml
 
 	# Deploy consumer + KEDA ScaledObject
 	@echo "⚡ Deploying consumer + KEDA..."
@@ -120,54 +108,11 @@ down:
 		echo "ℹ️ Kind cluster '$(CLUSTER_NAME)' does not exist"; \
 	fi
 
-# =========================================
-# Show status
-# =========================================
-status:
-	@echo "📊 Kind clusters:"
-	@$(KIND) get clusters || true
-	@echo ""
-	@echo "📊 Kubectl contexts:"
-	@$(KUBECTL) config get-contexts -o name
-
 # ========================================
 # Producer Environment Setup
 # ========================================
-NAMESPACE ?= kafka
-KAFKA_CLUSTER_NAME ?= jr-cluster
+produce:
+	@echo "🚀 Starting Kafka producer job..."
+	kubectl delete job kafka-producer -n kafka --ignore-not-found
+	kubectl apply -f k8s/producer-job.yaml
 
-VENV_DIR ?= producer/.venv
-PYTHON ?= python3
-PIP := $(VENV_DIR)/bin/pip
-PYTHON_VENV := $(VENV_DIR)/bin/python
-
-REQUIREMENTS := producer/requirements.txt
-PRODUCER_SCRIPT := producer/producer.py
-
-venv:
-	@if [ ! -d "$(VENV_DIR)" ]; then \
-		echo "🐍 Creating Python virtual environment..."; \
-		$(PYTHON) -m venv $(VENV_DIR); \
-	fi
-
-deps: venv
-	@echo "📦 Installing producer dependencies..."
-	@$(PIP) install --upgrade pip >/dev/null
-	@$(PIP) install -r $(REQUIREMENTS)
-
-producer: deps
-	@echo "🔍 Resolving Kafka bootstrap endpoint..."
-
-	@NODE_IP=$$($(KUBECTL) get nodes \
-		-o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}'); \
-	NODE_PORT=$$($(KUBECTL) -n $(NAMESPACE) get svc \
-		$(KAFKA_CLUSTER_NAME)-kafka-external-bootstrap \
-		-o jsonpath='{.spec.ports[0].nodePort}'); \
-	if [ -z "$$NODE_IP" ] || [ -z "$$NODE_PORT" ]; then \
-		echo "❌ Failed to resolve NodeIP or NodePort"; \
-		exit 1; \
-	fi; \
-	echo "✅ Kafka bootstrap: $$NODE_IP:$$NODE_PORT"; \
-	echo "🚀 Starting producer..."; \
-	BOOTSTRAP_SERVERS=$$NODE_IP:$$NODE_PORT \
-	$(PYTHON_VENV) $(PRODUCER_SCRIPT)

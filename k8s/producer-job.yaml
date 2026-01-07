@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-producer
+  namespace: kafka
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: kafka-producer
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: producer
+          image: jonatasreis/jr-portfolio-kafka-keda-autoscaling-producer:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: jr-cluster-kafka-bootstrap.kafka:9092
+            - name: TOPIC
+              value: events
+            - name: PRODUCE_RATE_MS
+              value: "5"
+            - name: RUN_SECONDS
+              value: "300"
+            - name: BATCH_SIZE
+              value: "100"
+            - name: LOG_EVERY
+              value: "1000"

@@ -1,44 +1,39 @@
-import json
+import os
 import time
+import json
 from confluent_kafka import Producer
 
-import os
-bootstrap = os.getenv("BOOTSTRAP_SERVERS", "localhost:9092")
-print("BOOTSTRAP_SERVERS =", bootstrap)
+bootstrap = os.getenv("BOOTSTRAP_SERVERS")
+topic = os.getenv("TOPIC", "events")
+rate = int(os.getenv("PRODUCE_RATE_MS", "10"))
+run_seconds = int(os.getenv("RUN_SECONDS", "300"))
+batch_size = int(os.getenv("BATCH_SIZE", "10"))
+log_every = int(os.getenv("LOG_EVERY", "1000"))
 
+producer = Producer({
+    "bootstrap.servers": bootstrap,
+    "linger.ms": 5,
+    "queue.buffering.max.messages": 200000
+})
 
-conf = {
-    "bootstrap.servers": bootstrap
-}
+start = time.time()
+sent = 0
 
-print("Kafka producer started")
-
-producer = Producer(conf)
-
-def delivery_report(err, msg):
-    if err:
-        print(f"Delivery failed: {err}")
-    else:
-        print(f"Produced to {msg.topic()} in partition [{msg.partition()}]")
-
-i = 0
-while True:
-    # Burst size (increase to overload)
-    for _ in range(20):
+while time.time() - start < run_seconds:
+    for _ in range(batch_size):
         event = {
-            "event_id": i,
+            "event_id": sent,
             "type": "payment",
-            "amount": i * 10
+            "amount": sent * 10
         }
+        producer.produce(topic, json.dumps(event))
+        sent += 1
 
-        producer.produce(
-            "events",
-            value=json.dumps(event).encode("utf-8"),
-            callback=delivery_report
-        )
-        i += 1
+        if sent % log_every == 0:
+            print(f"Produced {sent} events")
 
     producer.poll(0)
+    time.sleep(rate / 1000)
 
-    # Short pause between bursts
-    time.sleep(0.5)
+producer.flush()
+print(f"Finished producing {sent} events")
