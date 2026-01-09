@@ -17,5 +17,5 @@ spec:
         type: persistent-claim
         size: 10Gi
         deleteClaim: true
-        class: gp2 # change only for AWS EKS
         kraftMetadata: shared
+        class: gp2
